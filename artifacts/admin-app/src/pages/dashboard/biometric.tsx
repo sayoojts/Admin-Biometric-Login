@@ -1,10 +1,7 @@
 import { useState } from "react";
 import { format, startOfMonth, parseISO } from "date-fns";
 import { Download, Search, Users, CheckCircle2, XCircle, Clock } from "lucide-react";
-import { 
-  useGetBiometricReport, 
-  getGetBiometricReportQueryKey 
-} from "@workspace/api-client-react";
+import { useGetBiometricReport } from "@workspace/api-client-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,34 +34,29 @@ export function BiometricPage() {
   const [toDate, setToDate] = useState(format(today, "yyyy-MM-dd"));
 
   // The values we actually query with (passed to hook)
-  const [queryParams, setQueryParams] = useState({
-    empCode: empCode === "ALL" ? "" : empCode,
-    fromDate: formatDateForApi(fromDate),
-    toDate: formatDateForApi(toDate)
-  });
+  // null means "not yet fetched"; non-null triggers the query
+  const [submittedParams, setSubmittedParams] = useState<{
+    empCode: string;
+    fromDate: string;
+    toDate: string;
+  } | null>(null);
 
-  const { data: report, isFetching, error, refetch } = useGetBiometricReport(
-    queryParams,
+  const { data: report, isFetching, error } = useGetBiometricReport(
+    submittedParams ?? { empCode: "ALL", fromDate: "", toDate: "" },
     {
       query: {
-        enabled: false,
-        queryKey: getGetBiometricReportQueryKey(queryParams),
-      }
+        enabled: submittedParams !== null,
+        staleTime: 0,
+      },
     }
   );
 
   const handleFetch = () => {
-    setQueryParams({
-      empCode: empCode === "ALL" ? "" : empCode,
+    setSubmittedParams({
+      empCode: empCode.trim() || "ALL",
       fromDate: formatDateForApi(fromDate),
-      toDate: formatDateForApi(toDate)
+      toDate: formatDateForApi(toDate),
     });
-    // Need a slight delay to ensure queryParams state updates before refetch, 
-    // or just rely on the effect. Actually, refetch uses the latest params in the hook closure.
-    // It's safer to just trigger it via a setTimeout or useEffect.
-    setTimeout(() => {
-      refetch();
-    }, 0);
   };
 
   const handleExportCSV = () => {
