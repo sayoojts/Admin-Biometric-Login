@@ -1,0 +1,97 @@
+Download Raw Data without In out Flag		
+		
+API 1  (Row Data Api)	https://api.etimeoffice.com/api/DownloadPunchData?Empcode=0001&FromDate=01/01/2018_01:00&ToDate=01/12/2019_00:00	
+		
+	Empcode=ALL  (Total Employee Code)	
+	Empcode=0001(Only 0001 Employee Data)	
+		
+	FromDate Formate IS dd/MM/yyyy_HH:mm	
+	ToDate Fromate is dd/MM/yyyy_HH:mm	
+		
+		
+	Authorization Type Basic	
+	username = Corporateid:usename:password:true	
+		
+	Header Key and Value 	
+	Key--------Authorization	
+	Value--------c3VwcG9ydDpzdXBwb3J0OnN1cHBvcnQ6dHJ1ZTo=	
+	value is converted to base 64 encoding of (corporateid:username:password:true)	
+	for testing use      support:support:support@1:true	
+		
+		
+		
+		
+		
+		
+		
+		
+API 2  (Row Data Api)	https://api.etimeoffice.com/api/DownloadPunchDataMCID?Empcode=0001&FromDate=01/01/2020_01:00&ToDate=03/01/2020_00:00	{
+		    "Error": false,
+	Empcode=ALL  (Total Employee Code)	    "Msg": "Success",
+	Empcode=0001(Only 0001 Employee Data)	    "IsAdmin": true,
+		    "PunchData": [
+	FromDate Formate IS dd/MM/yyyy_HH:mm	        {
+	ToDate Fromate is dd/MM/yyyy_HH:mm	            "Name": "JIGNESH PADHIYAR",
+		            "Empcode": "0001",
+		            "PunchDate": "02/01/2020 15:58:00",
+	Authorization Type Basic	            "M_Flag": null,
+	username = Corporateid:usename:password:true	            "mcid": "3"
+		        }
+	Header Key and Value 	
+	Key--------Authorization	    ]
+	Value--------c3VwcG9ydDpzdXBwb3J0OnN1cHBvcnQ6dHJ1ZTo=	}
+	value is converted to base 64 encoding of (corporateid:username:password:true)	
+	for testing use      support:support:support@1:true	
+		
+		
+		
+		
+API (Data With IN/OUT)	https://api.etimeoffice.com/api/DownloadInOutPunchData?Empcode=ALL&FromDate=10/01/2019&ToDate=10/01/2019	{
+		    "InOutPunchData": [
+	Empcode=ALL  (Total Employee Code)	        {
+	Empcode=0001(Only 0001 Employee Data)	            "Empcode": "0001",
+		            "INTime": "12:06",
+	FromDate Formate IS dd/MM/yyyy_HH:mm	            "OUTTime": "--:--",
+	ToDate Fromate is dd/MM/yyyy_HH:mm	            "WorkTime": "00:00",
+		            "OverTime": "00:00",
+		            "Status": "P/2",
+	Authorization Type Basic	            "DateString": "10/01/2019",
+	username = Corporateid:usename:password:true	            "Remark": "MIS-LT",
+		            "Erl_Out": "00:00",
+	Header Key and Value 	            "Late_In": "02:36",
+	Key--------Authorization	            "Name": "JIGNESH PADHIYAR"
+	Value--------c3VwcG9ydDpzdXBwb3J0OnN1cHBvcnQ6dHJ1ZTo=	        }
+	value is converted to base 64 encoding of (corporateid:username:password:true)	    ],
+	for testing use      support:support:support@1:true	    "Error": false,
+		    "Msg": "Success",
+		    "IsAdmin": true
+		}
+		
+API (Row Data With LastRecord)	https://api.etimeoffice.com/api/DownloadLastPunchData?Empcode=ALL&LastRecord=092020$454	
+		{
+	Empcode=ALL  (Total Employee Code)	    "Error": false,
+	Empcode=0001(Only 0001 Employee Data)	    "Msg": "Success",
+		    "IsAdmin": true,
+	LastRecord=092020$454   (Mmyyyy$ID)	    "PunchData": [
+	in First Time API call LastRecord Should Pass this way)	        {
+	Save the MaxRecord in your table and Next Api Call Pass this value Directly, So you get Latest Data Not Repeat	            "Name": "RAVI PARMAR",
+		            "Empcode": "0005",
+	Authorization Type Basic	            "PunchDate": "30/09/2020 09:46:00",
+	username = Corporateid:usename:password:true	            "M_Flag": null,
+		            "ID": 455,
+	Header Key and Value 	            "Table": "TextFileData092020",
+	Key--------Authorization	            "EmpcardNo": "00000005"
+	Value--------c3VwcG9ydDpzdXBwb3J0OnN1cHBvcnQ6dHJ1ZTo=	        },
+	value is converted to base 64 encoding of (corporateid:username:password:true)	        {
+	for testing use      support:support:support@1:true	            "Name": "TANAY MISTRY",
+		            "Empcode": "0010",
+		            "PunchDate": "30/09/2020 09:49:00",
+		            "M_Flag": null,
+		            "ID": 456,
+		            "Table": "TextFileData092020",
+		            "EmpcardNo": "00000010"
+		        }
+		    ],
+		    "MaxRecord": "092020$456",
+		    "TableName": "TextFileData092020"
+		}
