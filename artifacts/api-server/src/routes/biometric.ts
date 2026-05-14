@@ -20,9 +20,9 @@ router.get("/report", async (req: Request, res: Response) => {
     return;
   }
 
-  const corpId = process.env.ETIMEOFFICE_CORP_ID;
-  const username = process.env.ETIMEOFFICE_USERNAME;
-  const password = process.env.ETIMEOFFICE_PASSWORD;
+  const corpId = process.env.ETIMEOFFICE_CORP_ID?.trim();
+  const username = process.env.ETIMEOFFICE_USERNAME?.trim();
+  const password = process.env.ETIMEOFFICE_PASSWORD?.trim();
 
   if (!corpId || !username || !password) {
     res.status(500).json({
