@@ -33,7 +33,9 @@ router.get("/report", async (req: Request, res: Response) => {
 
   const { empCode = "ALL", fromDate, toDate } = parsed.data;
 
-  const authString = Buffer.from(`${corpId}:${username}:${password}:true`).toString("base64");
+  // Basic Auth: username field = "corpId:username:password:true", password field = ""
+  // Postman encodes as base64("corpId:username:password:true:") — trailing colon from empty password
+  const authString = Buffer.from(`${corpId}:${username}:${password}:true:`).toString("base64");
   const url = `https://api.etimeoffice.com/api/DownloadInOutPunchData?Empcode=${encodeURIComponent(empCode)}&FromDate=${encodeURIComponent(fromDate)}&ToDate=${encodeURIComponent(toDate)}`;
 
   req.log.info({ url, empCode, fromDate, toDate }, "Fetching biometric report");
@@ -52,32 +54,48 @@ router.get("/report", async (req: Request, res: Response) => {
 
   const rawData = await response.json() as unknown;
 
-  // Normalize the raw API response into our BiometricReport shape
+  req.log.info({ rawData: JSON.stringify(rawData).slice(0, 500) }, "eTimeOffice raw response");
+
+  // Check for API-level error in the response body
+  if (rawData && typeof rawData === "object" && (rawData as Record<string, unknown>).Error === true) {
+    const msg = (rawData as Record<string, unknown>).Msg as string ?? "eTimeOffice error";
+    req.log.error({ msg }, "eTimeOffice returned error");
+    res.status(502).json({ error: msg });
+    return;
+  }
+
+  // Actual field names from API docs:
+  // InOutPunchData[] → Empcode, INTime, OUTTime, WorkTime, OverTime, Status, DateString, Remark, Erl_Out, Late_In, Name
   let records: Array<Record<string, string | null>> = [];
 
   if (Array.isArray(rawData)) {
     records = rawData;
-  } else if (rawData && typeof rawData === "object" && "Data" in (rawData as Record<string, unknown>)) {
-    const data = (rawData as Record<string, unknown>).Data;
+  } else if (rawData && typeof rawData === "object") {
+    const obj = rawData as Record<string, unknown>;
+    const data = obj["InOutPunchData"] ?? obj["Data"] ?? obj["data"];
     if (Array.isArray(data)) records = data;
   }
 
   const normalized = records.map((r) => ({
-    date: r["Date"] ?? r["date"] ?? null,
-    empCode: r["EmpCode"] ?? r["empCode"] ?? r["Empcode"] ?? null,
+    date: r["DateString"] ?? r["Date"] ?? r["date"] ?? null,
+    empCode: r["Empcode"] ?? r["EmpCode"] ?? r["empCode"] ?? null,
     name: r["Name"] ?? r["name"] ?? null,
-    inTime: r["InTime"] ?? r["inTime"] ?? r["In Time"] ?? null,
-    outTime: r["OutTime"] ?? r["outTime"] ?? r["Out Time"] ?? null,
-    workTime: r["WorkTime"] ?? r["workTime"] ?? r["Work Time"] ?? null,
-    overtime: r["Overtime"] ?? r["overtime"] ?? r["OT"] ?? null,
-    lateIn: r["LateIn"] ?? r["lateIn"] ?? r["Late In"] ?? null,
+    inTime: r["INTime"] ?? r["InTime"] ?? r["inTime"] ?? null,
+    outTime: r["OUTTime"] ?? r["OutTime"] ?? r["outTime"] ?? null,
+    workTime: r["WorkTime"] ?? r["workTime"] ?? null,
+    overtime: r["OverTime"] ?? r["Overtime"] ?? r["overtime"] ?? null,
+    lateIn: r["Late_In"] ?? r["LateIn"] ?? r["lateIn"] ?? null,
     status: r["Status"] ?? r["status"] ?? null,
     remark: r["Remark"] ?? r["remark"] ?? null,
   }));
 
-  const present = normalized.filter((r) => r.status?.toLowerCase().includes("present") || r.inTime).length;
-  const absent = normalized.filter((r) => r.status?.toLowerCase().includes("absent")).length;
-  const lateIn = normalized.filter((r) => r.lateIn && r.lateIn !== "00:00" && r.lateIn !== "0").length;
+  // Present = has an IN time punch; Absent = status contains A or Absent
+  const present = normalized.filter((r) => r.inTime && r.inTime !== "--:--" && r.inTime !== "").length;
+  const absent = normalized.filter((r) => {
+    const s = r.status?.toUpperCase() ?? "";
+    return s === "A" || s.includes("ABSENT");
+  }).length;
+  const lateIn = normalized.filter((r) => r.lateIn && r.lateIn !== "00:00" && r.lateIn !== "--:--" && r.lateIn !== "0").length;
 
   res.json({
     records: normalized,
