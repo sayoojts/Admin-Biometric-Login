@@ -1,0 +1,71 @@
+Spec: Standalone Admin Login + Biometric App
+Build a minimal web application with the following:
+Stack
+•	Frontend: React + Vite, Wouter routing, TanStack Query, Tailwind CSS, shadcn/ui components
+•	Backend: Express.js, PostgreSQL, Drizzle ORM, session-based auth (express-session + connect-pg-simple)
+•	Language: TypeScript throughout
+________________________________________
+Authentication
+•	Single admin user only — no employee accounts
+•	Username/password login using scrypt hashing
+•	Session-based auth with express-session
+•	Seed a default admin on first startup: username admin, password Welcome@001
+•	Protected routes — redirect to login if not authenticated
+•	Logout button in the sidebar
+________________________________________
+Pages
+1. Login Page
+•	Username and password fields
+•	Sign In button
+•	Redirect to dashboard on success
+2. Dashboard (post-login)
+•	Sidebar navigation with two items: Biometric and Account
+•	Main content area renders the active page
+3. Biometric Page (admin only)
+•	Filter bar with:
+o	Employee Code input (text field, defaults to ALL)
+o	From Date picker (defaults to 1st of current month)
+o	To Date picker (defaults to today)
+o	Fetch Report button
+•	On fetch, calls the backend which proxies to the eTimeOffice API
+•	Summary cards showing: Total Records, Present count, Absent count, Late In count
+•	Data table with columns: Date, Emp Code, Name, In Time (green), Out Time (red), Work Time, Overtime (blue), Late In (yellow), Status (color-coded), Remark
+•	Export CSV button when data is present
+•	Empty state when no data loaded yet
+4. Account Page
+•	Form to update admin's display name and password
+________________________________________
+Backend API Routes
+•	POST /api/auth/login — validate credentials, create session
+•	POST /api/auth/logout — destroy session
+•	GET /api/auth/user — return current session user
+•	PATCH /api/account — update name or password
+•	GET /api/biometric/report — proxy to eTimeOffice API (admin only)
+________________________________________
+Biometric Backend Logic (GET /api/biometric/report)
+•	Query params: empCode (default ALL), fromDate (dd/MM/yyyy), toDate (dd/MM/yyyy)
+•	Read credentials from environment variables:
+o	ETIMEOFFICE_CORP_ID
+o	ETIMEOFFICE_USERNAME
+o	ETIMEOFFICE_PASSWORD
+•	Build Basic Auth header: base64-encode {CORP_ID}:{USERNAME}:{PASSWORD}:true
+•	Call: GET https://api.etimeoffice.com/api/DownloadInOutPunchData?Empcode={empCode}&FromDate={fromDate}&ToDate={toDate} with that Authorization header
+•	Return the JSON response directly to the frontend
+•	If credentials env vars are missing, return 500 with a clear error message
+________________________________________
+Environment Variables needed (set these as Replit Secrets)
+•	ETIMEOFFICE_CORP_ID = STEPSOFFICE
+•	ETIMEOFFICE_USERNAME = PRAJEESH
+•	ETIMEOFFICE_PASSWORD = RAK@916
+•	SESSION_SECRET = any long random string
+________________________________________
+Database
+•	PostgreSQL via Drizzle ORM
+•	One table: users — id, username, password (hashed), firstName, lastName, isAdmin
+•	One table: sessions — for express-session storage
+________________________________________
+Design
+•	Clean, professional look using Tailwind + shadcn/ui
+•	Sidebar with icon + label for each nav item, active state highlighted
+•	Responsive layout
+
