@@ -24,7 +24,7 @@ const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const BG = {
   green:   "FF36A95C", // RGB(54, 169, 92)   — working day
   orange:  "FFFFA500", // RGB(255, 165, 0)   — SAT / SUN
-  pink:    "FFE6B8AF", // RGB(230, 184, 175) — leave
+  pink:    "FFE6B8AF", // RGB(230, 184, 175) — leave / missing / half-day
   yellow:  "FFFFFF99", // holiday
   billing: "FF92D050", // billing days row
 };
@@ -40,16 +40,12 @@ function solidFill(argb: string): ExcelJS.Fill {
 }
 
 // ── Font definitions ──────────────────────────────────────────────────────────
-// Row 6 & 7 data cells: Arial 10, non-bold
 const FONT_DATA: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: false, italic: false };
 
-// Label column (col 1): bold + italic, Arial 10
 const FONT_LABEL: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: true, italic: true };
 
-// Value column (col 2) for info + summary rows: non-bold, Arial 10
 const FONT_VALUE: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: false, italic: false };
 
-// Total leave days — label bold+italic, value non-bold; both dark pink text
 const FONT_LEAVE_LABEL: Partial<ExcelJS.Font> = {
   name: "Arial", size: 10, bold: true, italic: true,
   color: { argb: TEXT.darkPink },
@@ -59,7 +55,6 @@ const FONT_LEAVE_VALUE: Partial<ExcelJS.Font> = {
   color: { argb: TEXT.darkPink },
 };
 
-// Billing Days — label bold+italic, value non-bold; both dark green text
 const FONT_BILLING_LABEL: Partial<ExcelJS.Font> = {
   name: "Arial", size: 10, bold: true, italic: true,
   color: { argb: TEXT.darkGreen },
@@ -67,6 +62,12 @@ const FONT_BILLING_LABEL: Partial<ExcelJS.Font> = {
 const FONT_BILLING_VALUE: Partial<ExcelJS.Font> = {
   name: "Arial", size: 10, bold: false, italic: false,
   color: { argb: TEXT.darkGreen },
+};
+
+// Pink data font — dark pink text, Arial 10 non-bold (for missing / half-day hours)
+const FONT_PINK_DATA: Partial<ExcelJS.Font> = {
+  name: "Arial", size: 10, bold: false, italic: false,
+  color: { argb: TEXT.darkPink },
 };
 
 // ── Borders ───────────────────────────────────────────────────────────────────
@@ -91,24 +92,51 @@ function applyOutsideBorder(
   }
 }
 
-// ── Value classification ──────────────────────────────────────────────────────
-function getCellValue(record: BiometricRecord, date: Date): string {
+// ── Hours computation ─────────────────────────────────────────────────────────
+function computeHours(
+  inTime: string | null,
+  outTime: string | null,
+): { display: string; minutes: number | null } {
+  const clean = (t: string | null) =>
+    t && t.trim() !== "" && t.trim() !== "--" && t.trim() !== "--:--"
+      ? t.trim()
+      : null;
+
+  const inT  = clean(inTime);
+  const outT = clean(outTime);
+
+  if (!inT || !outT) return { display: "00:00", minutes: null };
+
+  const [ih, im] = inT.split(":").map(Number);
+  const [oh, om] = outT.split(":").map(Number);
+
+  if (isNaN(ih) || isNaN(im) || isNaN(oh) || isNaN(om))
+    return { display: "00:00", minutes: null };
+
+  const diff = oh * 60 + om - (ih * 60 + im);
+  if (diff <= 0) return { display: "00:00", minutes: null };
+
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  return { display: `${h}:${String(m).padStart(2, "0")}`, minutes: diff };
+}
+
+// ── Day type classification ───────────────────────────────────────────────────
+type DayType = "working" | "weekend" | "holiday" | "leave";
+
+function getDayType(record: BiometricRecord, date: Date): DayType {
   const status = record.status?.toUpperCase() ?? "";
   const dow = DAY_NAMES[date.getDay()];
 
-  if (status === "WO") return dow === "SAT" ? "SAT" : "SUN";
-  if (dow === "SAT") return "SAT";
-  if (dow === "SUN") return "SUN";
-  if (status === "HL" || status.includes("HOLIDAY")) return "Holiday";
+  if (status === "WO" || dow === "SAT" || dow === "SUN") return "weekend";
+  if (status === "HL" || status.includes("HOLIDAY")) return "holiday";
   if (
     status === "A" ||
     status === "LV" ||
     status.includes("LEAVE") ||
     status.includes("ABSENT")
-  ) return "Leave";
-  if (record.inTime && record.inTime !== "--:--" && record.inTime !== "")
-    return record.inTime;
-  return "--";
+  ) return "leave";
+  return "working";
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────
@@ -116,7 +144,7 @@ export async function exportAttendanceExcel(
   records: BiometricRecord[],
   fromDateStr: string,
   toDateStr: string,
-  positions?: Map<string, string>, // empCode → position
+  positions?: Map<string, string>,
 ): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Admin Portal";
@@ -132,6 +160,10 @@ export async function exportAttendanceExcel(
     ...new Set(records.map((r) => r.date).filter(Boolean) as string[]),
   ].sort((a, b) => parseDDMMYYYY(a).getTime() - parseDDMMYYYY(b).getTime());
 
+  // Derive month name from the from-date (DD/MM/YYYY)
+  const fromDateParsed = parseDDMMYYYY(fromDateStr);
+  const fileMonthName  = fromDateParsed.toLocaleString("en-US", { month: "long" });
+
   for (const [, empRecords] of byEmployee) {
     const empName = empRecords[0]?.name ?? empRecords[0]?.empCode ?? "Employee";
     const sheetName = empName.replace(/[*?:/\\[\]]/g, "").slice(0, 31);
@@ -146,9 +178,9 @@ export async function exportAttendanceExcel(
 
     const firstDate = parseDDMMYYYY(allDates[0]);
     const monthName = firstDate.toLocaleString("en-US", { month: "long" });
-    const year = firstDate.getFullYear();
+    const year      = firstDate.getFullYear();
 
-    // ── Info rows 1-4: label bold+italic, value non-bold ──────────
+    // ── Info rows 1-4 ─────────────────────────────────────────────
     const empCode0 = empRecords[0]?.empCode ?? "";
     const position = positions?.get(empCode0) ?? undefined;
 
@@ -165,11 +197,15 @@ export async function exportAttendanceExcel(
       if (value !== undefined) {
         const c2 = sheet.getCell(rowNum, 2);
         c2.value = value;
-        c2.font  = FONT_VALUE;  // non-bold
+        c2.font  = FONT_VALUE;
+        // Year: align left
+        if (label === "Year") {
+          c2.alignment = { horizontal: "left" };
+        }
       }
     }
 
-    // ── Rows 6 & 7: green fill, Arial 10 non-bold ─────────────────
+    // ── Rows 6, 7, 8: pre-fill green where data cols exist ────────
     for (let c = 2; c <= lastDataCol; c++) {
       for (const r of [6, 7]) {
         const cell = sheet.getCell(r, c);
@@ -177,13 +213,15 @@ export async function exportAttendanceExcel(
         cell.alignment = { horizontal: "center", vertical: "bottom" };
         cell.font      = { ...FONT_DATA };
       }
+      // Row 8 starts transparent — only painted on half-day cols
     }
 
-    // "Date" / "Time" labels in col 1 — Arial 10 non-bold
+    // Col-1 labels
     sheet.getCell(6, 1).value = "Date";
     sheet.getCell(6, 1).font  = { ...FONT_DATA };
-    sheet.getCell(7, 1).value = "Time";
+    sheet.getCell(7, 1).value = "Hours";
     sheet.getCell(7, 1).font  = { ...FONT_DATA };
+    sheet.getCell(8, 1).font  = { ...FONT_DATA };
 
     // Date numbers row 6
     allDates.forEach((dateStr, i) => {
@@ -192,7 +230,7 @@ export async function exportAttendanceExcel(
       cell.font  = { ...FONT_DATA };
     });
 
-    // Time values row 7 + colour overrides
+    // Hours row 7 + half-day row 8 + colour logic
     let workingDays = 0;
     let leaveDays   = 0;
     let holidays    = 0;
@@ -201,80 +239,110 @@ export async function exportAttendanceExcel(
       const date   = parseDDMMYYYY(dateStr);
       const record = byDate.get(dateStr);
       const col    = i + 2;
-      const cell7  = sheet.getCell(7, col);
       const cell6  = sheet.getCell(6, col);
+      const cell7  = sheet.getCell(7, col);
+      const cell8  = sheet.getCell(8, col);
 
       if (!record) return;
 
-      const val = getCellValue(record, date);
-      cell7.value = val;
-      cell7.font  = { ...FONT_DATA };  // always Arial 10 non-bold
+      const dayType = getDayType(record, date);
 
-      if (val === "SAT" || val === "SUN") {
-        cell7.fill = solidFill(BG.orange);
-        cell6.fill = solidFill(BG.orange);
-      } else if (val === "Holiday") {
-        cell7.fill = solidFill(BG.yellow);
-        cell6.fill = solidFill(BG.yellow);
+      if (dayType === "weekend") {
+        const label = DAY_NAMES[date.getDay()] === "SAT" ? "SAT" : "SUN";
+        cell7.value = label;
+        cell7.fill  = solidFill(BG.orange);
+        cell7.font  = { ...FONT_DATA };
+        cell6.fill  = solidFill(BG.orange);
+
+      } else if (dayType === "holiday") {
+        cell7.value = "Holiday";
+        cell7.fill  = solidFill(BG.yellow);
+        cell7.font  = { ...FONT_DATA };
+        cell6.fill  = solidFill(BG.yellow);
         holidays++;
-      } else if (val === "Leave") {
-        cell7.fill = solidFill(BG.pink);
-        cell6.fill = solidFill(BG.pink);
+
+      } else if (dayType === "leave") {
+        cell7.value = "Leave";
+        cell7.fill  = solidFill(BG.pink);
+        cell7.font  = { ...FONT_PINK_DATA };
+        cell6.fill  = solidFill(BG.pink);
         leaveDays++;
-      } else if (val !== "--" && val !== "") {
-        workingDays++;
+
+      } else {
+        // Working day — compute hours
+        const { display, minutes } = computeHours(record.inTime, record.outTime);
+
+        const isMissing = minutes === null;
+        const isHalfDay = !isMissing && minutes <= 4 * 60;
+
+        if (isMissing || isHalfDay) {
+          // Pink bg + dark pink text for hours cell
+          cell7.value = display;
+          cell7.fill  = solidFill(BG.pink);
+          cell7.font  = { ...FONT_PINK_DATA };
+          cell6.fill  = solidFill(BG.pink);
+
+          // Half-day label in row 8
+          if (isHalfDay) {
+            cell8.value     = "half day";
+            cell8.fill      = solidFill(BG.pink);
+            cell8.font      = { ...FONT_PINK_DATA };
+            cell8.alignment = { horizontal: "center", vertical: "bottom" };
+          }
+        } else {
+          // Normal working day — green (already pre-filled)
+          cell7.value = display;
+          cell7.font  = { ...FONT_DATA };
+          workingDays++;
+        }
       }
     });
 
-    // Outside border on rows 6-7 block
-    applyOutsideBorder(sheet, 6, 7, 2, lastDataCol);
+    // Outside border on rows 6-8
+    applyOutsideBorder(sheet, 6, 8, 2, lastDataCol);
 
     // ── Summary rows ──────────────────────────────────────────────
-    // Row 9: Total working days — label bold+italic, value non-bold
-    const r9l = sheet.getCell(9, 1);
-    const r9v = sheet.getCell(9, 2);
-    r9l.value = "Total working days";
-    r9l.font  = FONT_LABEL;
-    r9v.value = workingDays;
-    r9v.font  = FONT_VALUE;
-
-    // Row 10: Total leave days — dark pink text on pink fill, both cells
-    const r10l = sheet.getCell(10, 1);
+    const r10 = sheet.getCell(10, 1);
     const r10v = sheet.getCell(10, 2);
-    r10l.value = "Total leave days";
-    r10l.font  = FONT_LEAVE_LABEL;
-    r10l.fill  = solidFill(BG.pink);
-    r10v.value = leaveDays;
-    r10v.font  = FONT_LEAVE_VALUE;
-    r10v.fill  = solidFill(BG.pink);
+    r10.value  = "Total working days";
+    r10.font   = FONT_LABEL;
+    r10v.value = workingDays;
+    r10v.font  = FONT_VALUE;
 
-    // Row 11: Total Holidays — label bold+italic, value non-bold
     const r11l = sheet.getCell(11, 1);
     const r11v = sheet.getCell(11, 2);
-    r11l.value = "Total Holidays";
-    r11l.font  = FONT_LABEL;
-    r11v.value = holidays;
-    r11v.font  = FONT_VALUE;
+    r11l.value = "Total leave days";
+    r11l.font  = FONT_LEAVE_LABEL;
+    r11l.fill  = solidFill(BG.pink);
+    r11v.value = leaveDays;
+    r11v.font  = FONT_LEAVE_VALUE;
+    r11v.fill  = solidFill(BG.pink);
 
-    // Row 13: Billing Days — dark green text on billing green fill, both cells
-    const r13l = sheet.getCell(13, 1);
-    const r13v = sheet.getCell(13, 2);
-    r13l.value = "Billing Days";
-    r13l.font  = FONT_BILLING_LABEL;
-    r13l.fill  = solidFill(BG.billing);
-    r13v.font  = FONT_BILLING_VALUE;
-    r13v.fill  = solidFill(BG.billing);
+    const r12l = sheet.getCell(12, 1);
+    const r12v = sheet.getCell(12, 2);
+    r12l.value = "Total Holidays";
+    r12l.font  = FONT_LABEL;
+    r12v.value = holidays;
+    r12v.font  = FONT_VALUE;
+
+    const r14l = sheet.getCell(14, 1);
+    const r14v = sheet.getCell(14, 2);
+    r14l.value = "Billing Days";
+    r14l.font  = FONT_BILLING_LABEL;
+    r14l.fill  = solidFill(BG.billing);
+    r14v.font  = FONT_BILLING_VALUE;
+    r14v.fill  = solidFill(BG.billing);
   }
 
   // Trigger download
   const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
+  const blob   = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
   const a   = document.createElement("a");
   a.href    = url;
-  a.download = `attendance_${fromDateStr.replace(/\//g, "-")}_to_${toDateStr.replace(/\//g, "-")}.xlsx`;
+  a.download = `Attendance sheet ${fileMonthName} (Bangalore).xlsx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
