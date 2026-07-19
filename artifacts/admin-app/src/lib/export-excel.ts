@@ -232,7 +232,7 @@ export async function exportAttendanceExcel(
 
     // Hours row 7 + half-day row 8 + colour logic
     let workingDays = 0;
-    let leaveDays   = 0;
+    let leaveDays   = 0; // supports 0.5 increments for half-days
     let holidays    = 0;
 
     allDates.forEach((dateStr, i) => {
@@ -289,6 +289,8 @@ export async function exportAttendanceExcel(
           cell8.fill      = solidFill(BG.pink);
           cell8.font      = { ...FONT_PINK_DATA };
           cell8.alignment = { horizontal: "center", vertical: "bottom" };
+
+          leaveDays += isMissing ? 1 : 0.5;
         } else {
           // Normal working day — green (already pre-filled)
           cell7.value = display;
