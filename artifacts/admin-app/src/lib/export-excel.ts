@@ -276,19 +276,19 @@ export async function exportAttendanceExcel(
         const isHalfDay = !isMissing && minutes <= 4 * 60;
 
         if (isMissing || isHalfDay) {
-          // Pink bg + dark pink text for hours cell
+          // Pink bg + dark pink text for hours cell AND date number
           cell7.value = display;
           cell7.fill  = solidFill(BG.pink);
           cell7.font  = { ...FONT_PINK_DATA };
           cell6.fill  = solidFill(BG.pink);
+          cell6.font  = { ...FONT_DATA, color: { argb: TEXT.darkPink } };
 
-          // Half-day label in row 8
-          if (isHalfDay) {
-            cell8.value     = "half day";
-            cell8.fill      = solidFill(BG.pink);
-            cell8.font      = { ...FONT_PINK_DATA };
-            cell8.alignment = { horizontal: "center", vertical: "bottom" };
-          }
+          // Row 8: "Leave" for missing times, "half day" for ≤4h
+          const row8Label = isMissing ? "Leave" : "half day";
+          cell8.value     = row8Label;
+          cell8.fill      = solidFill(BG.pink);
+          cell8.font      = { ...FONT_PINK_DATA };
+          cell8.alignment = { horizontal: "center", vertical: "bottom" };
         } else {
           // Normal working day — green (already pre-filled)
           cell7.value = display;
@@ -298,8 +298,8 @@ export async function exportAttendanceExcel(
       }
     });
 
-    // Outside border on rows 6-8
-    applyOutsideBorder(sheet, 6, 8, 2, lastDataCol);
+    // Outside border on rows 6-7 only
+    applyOutsideBorder(sheet, 6, 7, 2, lastDataCol);
 
     // ── Summary rows ──────────────────────────────────────────────
     const r10 = sheet.getCell(10, 1);
