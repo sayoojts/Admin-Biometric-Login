@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { format, startOfMonth } from "date-fns";
 import { Download, FileSpreadsheet, Search, Users, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { useGetBiometricReport } from "@workspace/api-client-react";
@@ -6,6 +6,13 @@ import { exportAttendanceExcel } from "@/lib/export-excel";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -33,6 +40,29 @@ export function BiometricPage() {
   
   const [fromDate, setFromDate] = useState(format(firstDayOfMonth, "yyyy-MM-dd"));
   const [toDate, setToDate] = useState(format(today, "yyyy-MM-dd"));
+
+  // Auto-fetch ALL employees for current month to populate the dropdown
+  const employeeListParams = {
+    empCode: "ALL",
+    fromDate: format(firstDayOfMonth, "dd/MM/yyyy"),
+    toDate: format(today, "dd/MM/yyyy"),
+  };
+  const { data: employeeListData } = useGetBiometricReport(employeeListParams, {
+    query: { staleTime: 5 * 60 * 1000 },
+  });
+
+  const employeeOptions = useMemo(() => {
+    if (!employeeListData?.records) return [];
+    const seen = new Map<string, string>();
+    for (const r of employeeListData.records) {
+      if (r.empCode && !seen.has(r.empCode)) {
+        seen.set(r.empCode, r.name ?? r.empCode);
+      }
+    }
+    return [...seen.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([code, name]) => ({ code, name }));
+  }, [employeeListData]);
 
   // The values we actually query with (passed to hook)
   // null means "not yet fetched"; non-null triggers the query
@@ -132,14 +162,21 @@ export function BiometricPage() {
       <Card className="border-none shadow-sm">
         <CardContent className="p-4 sm:p-6">
           <div className="flex flex-col md:flex-row items-end gap-4">
-            <div className="space-y-2 w-full md:w-auto flex-1 max-w-[200px]">
-              <label className="text-sm font-medium text-foreground">Employee Code</label>
-              <Input 
-                value={empCode} 
-                onChange={(e) => setEmpCode(e.target.value)} 
-                placeholder="ALL"
-                className="bg-white"
-              />
+            <div className="space-y-2 w-full md:w-auto flex-1 max-w-[240px]">
+              <label className="text-sm font-medium text-foreground">Employee</label>
+              <Select value={empCode} onValueChange={setEmpCode}>
+                <SelectTrigger className="bg-white">
+                  <SelectValue placeholder="Select employee" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All Employees</SelectItem>
+                  {employeeOptions.map(({ code, name }) => (
+                    <SelectItem key={code} value={code}>
+                      {code} — {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2 w-full md:w-auto flex-1 max-w-[200px]">
               <label className="text-sm font-medium text-foreground">From Date</label>
