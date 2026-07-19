@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { format, startOfMonth, parseISO } from "date-fns";
-import { Download, Search, Users, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { format, startOfMonth } from "date-fns";
+import { Download, FileSpreadsheet, Search, Users, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { useGetBiometricReport } from "@workspace/api-client-react";
+import { exportAttendanceExcel } from "@/lib/export-excel";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +93,22 @@ export function BiometricPage() {
     document.body.removeChild(link);
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  const handleExportExcel = async () => {
+    if (!report?.records || report.records.length === 0) return;
+    setIsExportingExcel(true);
+    try {
+      await exportAttendanceExcel(
+        report.records,
+        submittedParams?.fromDate ?? formatDateForApi(fromDate),
+        submittedParams?.toDate ?? formatDateForApi(toDate),
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const getStatusColor = (status: string | null) => {
     if (!status) return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300";
     const s = status.toUpperCase();
@@ -148,10 +165,21 @@ export function BiometricPage() {
             </Button>
             
             {report?.records && report.records.length > 0 && (
-              <Button onClick={handleExportCSV} variant="outline" className="w-full md:w-auto gap-2 ml-auto">
-                <Download className="w-4 h-4" />
-                Export CSV
-              </Button>
+              <div className="flex gap-2 ml-auto">
+                <Button onClick={handleExportCSV} variant="outline" className="w-full md:w-auto gap-2">
+                  <Download className="w-4 h-4" />
+                  Export CSV
+                </Button>
+                <Button
+                  onClick={handleExportExcel}
+                  disabled={isExportingExcel}
+                  variant="outline"
+                  className="w-full md:w-auto gap-2 border-green-600 text-green-700 hover:bg-green-50"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  {isExportingExcel ? "Generating…" : "Export Excel"}
+                </Button>
+              </div>
             )}
           </div>
         </CardContent>
