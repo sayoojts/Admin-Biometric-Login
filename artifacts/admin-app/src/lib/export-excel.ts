@@ -116,6 +116,7 @@ export async function exportAttendanceExcel(
   records: BiometricRecord[],
   fromDateStr: string,
   toDateStr: string,
+  positions?: Map<string, string>, // empCode → position
 ): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Admin Portal";
@@ -148,9 +149,12 @@ export async function exportAttendanceExcel(
     const year = firstDate.getFullYear();
 
     // ── Info rows 1-4: label bold+italic, value non-bold ──────────
+    const empCode0 = empRecords[0]?.empCode ?? "";
+    const position = positions?.get(empCode0) ?? undefined;
+
     const infoRows: [number, string, string | number | undefined][] = [
       [1, "Employee", empName],
-      [2, "Position",  undefined],
+      [2, "Position",  position],
       [3, "Year",      year],
       [4, "Month",     monthName],
     ];

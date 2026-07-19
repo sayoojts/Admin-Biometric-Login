@@ -6,6 +6,7 @@ import { DashboardLayout } from "./components/layout/dashboard-layout";
 import { LoginPage } from "./pages/login";
 import { BiometricPage } from "./pages/dashboard/biometric";
 import { AccountPage } from "./pages/dashboard/account";
+import { EmployeesPage } from "./pages/dashboard/employees";
 
 function LoadingScreen() {
   return (
@@ -59,6 +60,11 @@ export function AppRoutes() {
       <Route path="/dashboard/biometric">
         <DashboardLayout>
           <BiometricPage />
+        </DashboardLayout>
+      </Route>
+      <Route path="/dashboard/employees">
+        <DashboardLayout>
+          <EmployeesPage />
         </DashboardLayout>
       </Route>
       <Route path="/dashboard/account">

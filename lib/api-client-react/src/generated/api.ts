@@ -19,11 +19,13 @@ import type {
 import type {
   AccountUpdate,
   BiometricReport,
+  Employee,
   ErrorResponse,
   GetBiometricReportParams,
   HealthStatus,
   LoginInput,
   MessageResponse,
+  UpsertEmployee,
   User,
 } from "./api.schemas";
 
@@ -435,6 +437,168 @@ export const useUpdateAccount = <
   TContext
 > => {
   return useMutation(getUpdateAccountMutationOptions(options));
+};
+
+/**
+ * @summary List all saved employees
+ */
+export const getListEmployeesUrl = () => {
+  return `/api/employees`;
+};
+
+export const listEmployees = async (
+  options?: RequestInit,
+): Promise<Employee[]> => {
+  return customFetch<Employee[]>(getListEmployeesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListEmployeesQueryKey = () => {
+  return [`/api/employees`] as const;
+};
+
+export const getListEmployeesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listEmployees>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listEmployees>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListEmployeesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listEmployees>>> = ({
+    signal,
+  }) => listEmployees({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listEmployees>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListEmployeesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listEmployees>>
+>;
+export type ListEmployeesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all saved employees
+ */
+
+export function useListEmployees<
+  TData = Awaited<ReturnType<typeof listEmployees>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listEmployees>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListEmployeesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create or update an employee record
+ */
+export const getUpsertEmployeeUrl = (empCode: string) => {
+  return `/api/employees/${empCode}`;
+};
+
+export const upsertEmployee = async (
+  empCode: string,
+  upsertEmployee: UpsertEmployee,
+  options?: RequestInit,
+): Promise<Employee> => {
+  return customFetch<Employee>(getUpsertEmployeeUrl(empCode), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(upsertEmployee),
+  });
+};
+
+export const getUpsertEmployeeMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof upsertEmployee>>,
+    TError,
+    { empCode: string; data: BodyType<UpsertEmployee> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof upsertEmployee>>,
+  TError,
+  { empCode: string; data: BodyType<UpsertEmployee> },
+  TContext
+> => {
+  const mutationKey = ["upsertEmployee"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof upsertEmployee>>,
+    { empCode: string; data: BodyType<UpsertEmployee> }
+  > = (props) => {
+    const { empCode, data } = props ?? {};
+
+    return upsertEmployee(empCode, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpsertEmployeeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof upsertEmployee>>
+>;
+export type UpsertEmployeeMutationBody = BodyType<UpsertEmployee>;
+export type UpsertEmployeeMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Create or update an employee record
+ */
+export const useUpsertEmployee = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof upsertEmployee>>,
+    TError,
+    { empCode: string; data: BodyType<UpsertEmployee> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof upsertEmployee>>,
+  TError,
+  { empCode: string; data: BodyType<UpsertEmployee> },
+  TContext
+> => {
+  return useMutation(getUpsertEmployeeMutationOptions(options));
 };
 
 /**

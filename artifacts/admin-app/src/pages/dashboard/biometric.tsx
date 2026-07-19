@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { format, startOfMonth } from "date-fns";
 import { Download, FileSpreadsheet, Search, Users, CheckCircle2, XCircle, Clock } from "lucide-react";
-import { useGetBiometricReport } from "@workspace/api-client-react";
+import { useGetBiometricReport, useListEmployees } from "@workspace/api-client-react";
 import { exportAttendanceExcel } from "@/lib/export-excel";
 
 import { Button } from "@/components/ui/button";
@@ -63,6 +63,16 @@ export function BiometricPage() {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([code, name]) => ({ code, name }));
   }, [employeeListData]);
+
+  // Saved employee positions (for Excel export)
+  const { data: savedEmployees = [] } = useListEmployees();
+  const positionsMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of savedEmployees) {
+      if (e.empCode && e.position) m.set(e.empCode, e.position);
+    }
+    return m;
+  }, [savedEmployees]);
 
   // The values we actually query with (passed to hook)
   // null means "not yet fetched"; non-null triggers the query
@@ -133,6 +143,7 @@ export function BiometricPage() {
         report.records,
         submittedParams?.fromDate ?? formatDateForApi(fromDate),
         submittedParams?.toDate ?? formatDateForApi(toDate),
+        positionsMap,
       );
     } finally {
       setIsExportingExcel(false);

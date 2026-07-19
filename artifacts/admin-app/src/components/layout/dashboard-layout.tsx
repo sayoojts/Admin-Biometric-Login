@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Fingerprint, UserCircle, LogOut } from "lucide-react";
+import { Fingerprint, UserCircle, LogOut, Users } from "lucide-react";
 import { useGetCurrentUser, useLogout } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 
@@ -22,8 +22,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   };
 
   const navItems = [
-    { href: "/dashboard/biometric", label: "Biometric", icon: Fingerprint },
-    { href: "/dashboard/account", label: "Account", icon: UserCircle },
+    { href: "/dashboard/biometric",  label: "Biometric",  icon: Fingerprint },
+    { href: "/dashboard/employees",  label: "Employees",  icon: Users },
+    { href: "/dashboard/account",    label: "Account",    icon: UserCircle },
   ];
 
   return (

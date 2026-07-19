@@ -67,6 +67,36 @@ export const UpdateAccountResponse = zod.object({
 });
 
 /**
+ * @summary List all saved employees
+ */
+export const ListEmployeesResponseItem = zod.object({
+  empCode: zod.string(),
+  name: zod.string(),
+  position: zod.string().nullish(),
+  updatedAt: zod.string().optional(),
+});
+export const ListEmployeesResponse = zod.array(ListEmployeesResponseItem);
+
+/**
+ * @summary Create or update an employee record
+ */
+export const UpsertEmployeeParams = zod.object({
+  empCode: zod.coerce.string(),
+});
+
+export const UpsertEmployeeBody = zod.object({
+  name: zod.string(),
+  position: zod.string().optional(),
+});
+
+export const UpsertEmployeeResponse = zod.object({
+  empCode: zod.string(),
+  name: zod.string(),
+  position: zod.string().nullish(),
+  updatedAt: zod.string().optional(),
+});
+
+/**
  * @summary Fetch biometric attendance report from eTimeOffice
  */
 export const getBiometricReportQueryEmpCodeDefault = `ALL`;

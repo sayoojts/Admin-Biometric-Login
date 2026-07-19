@@ -39,6 +39,19 @@ export interface AccountUpdate {
   newPassword?: string;
 }
 
+export interface Employee {
+  empCode: string;
+  name: string;
+  /** @nullable */
+  position?: string | null;
+  updatedAt?: string;
+}
+
+export interface UpsertEmployee {
+  name: string;
+  position?: string;
+}
+
 export interface BiometricRecord {
   /** @nullable */
   date?: string | null;

@@ -16,6 +16,8 @@ tags:
     description: Account management
   - name: biometric
     description: Biometric report operations
+  - name: employees
+    description: Employee management
 paths:
   /healthz:
     get:
@@ -105,6 +107,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /employees:
+    get:
+      operationId: listEmployees
+      tags: [employees]
+      summary: List all saved employees
+      responses:
+        "200":
+          description: List of employees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Employee"
+
+  /employees/{empCode}:
+    put:
+      operationId: upsertEmployee
+      tags: [employees]
+      summary: Create or update an employee record
+      parameters:
+        - name: empCode
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertEmployee"
+      responses:
+        "200":
+          description: Employee saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
         "400":
           description: Bad request
           content:
@@ -206,6 +254,28 @@ components:
         currentPassword:
           type: string
         newPassword:
+          type: string
+
+    Employee:
+      type: object
+      required: [empCode, name]
+      properties:
+        empCode:
+          type: string
+        name:
+          type: string
+        position:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+
+    UpsertEmployee:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        position:
           type: string
 
     BiometricRecord:
