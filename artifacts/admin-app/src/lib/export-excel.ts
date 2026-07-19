@@ -20,6 +20,46 @@ function parseDDMMYYYY(dateStr: string): Date {
 
 const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
+// ARGB colour constants (matching the VBA macro exactly)
+const COLOR = {
+  green:   "FF36A95C", // RGB(54, 169, 92)  — normal working day
+  orange:  "FFFFA500", // RGB(255, 165, 0)  — SAT / SUN
+  pink:    "FFE6B8AF", // RGB(230, 184, 175) — Leave
+  yellow:  "FFFFFF99", // holiday (unchanged)
+  billing: "FF92D050", // billing days row
+  white:   "FFFFFFFF",
+};
+
+function solidFill(argb: string): ExcelJS.Fill {
+  return { type: "pattern", pattern: "solid", fgColor: { argb } };
+}
+
+const THIN: Partial<ExcelJS.Border> = { style: "thin" };
+
+/**
+ * Apply an outside-only border to a rectangular range (rows × cols).
+ * Mimics the VBA xlEdgeLeft/Right/Top/Bottom approach.
+ */
+function applyOutsideBorder(
+  sheet: ExcelJS.Worksheet,
+  startRow: number,
+  endRow: number,
+  startCol: number,
+  endCol: number,
+) {
+  for (let r = startRow; r <= endRow; r++) {
+    for (let c = startCol; c <= endCol; c++) {
+      const cell = sheet.getCell(r, c);
+      const border: Partial<ExcelJS.Borders> = {};
+      if (r === startRow) border.top    = THIN;
+      if (r === endRow)   border.bottom = THIN;
+      if (c === startCol) border.left   = THIN;
+      if (c === endCol)   border.right  = THIN;
+      cell.border = border;
+    }
+  }
+}
+
 function getCellValue(record: BiometricRecord, date: Date): string {
   const status = record.status?.toUpperCase() ?? "";
   const dow = DAY_NAMES[date.getDay()];
@@ -28,19 +68,16 @@ function getCellValue(record: BiometricRecord, date: Date): string {
   if (dow === "SAT") return "SAT";
   if (dow === "SUN") return "SUN";
   if (status === "HL" || status.includes("HOLIDAY")) return "Holiday";
-  if (status === "A" || status === "LV" || status.includes("LEAVE") || status.includes("ABSENT")) return "Leave";
-  if (record.inTime && record.inTime !== "--:--" && record.inTime !== "") return record.inTime;
+  if (
+    status === "A" ||
+    status === "LV" ||
+    status.includes("LEAVE") ||
+    status.includes("ABSENT")
+  ) return "Leave";
+  if (record.inTime && record.inTime !== "--:--" && record.inTime !== "")
+    return record.inTime;
   return "--";
 }
-
-const FILL = {
-  present:  { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FF00B050" } },
-  weekend:  { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFFFC000" } },
-  leave:    { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFFFC7CE" } },
-  holiday:  { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFFFE699" } },
-  leaveRow: { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFFFC7CE" } },
-  billing:  { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FF92D050" } },
-};
 
 export async function exportAttendanceExcel(
   records: BiometricRecord[],
@@ -59,10 +96,9 @@ export async function exportAttendanceExcel(
   }
 
   // Collect all unique dates in sorted order
-  const allDates = [...new Set(records.map((r) => r.date).filter(Boolean) as string[])]
-    .sort((a, b) => {
-      return parseDDMMYYYY(a).getTime() - parseDDMMYYYY(b).getTime();
-    });
+  const allDates = [
+    ...new Set(records.map((r) => r.date).filter(Boolean) as string[]),
+  ].sort((a, b) => parseDDMMYYYY(a).getTime() - parseDDMMYYYY(b).getTime());
 
   for (const [, empRecords] of byEmployee) {
     const empName = empRecords[0]?.name ?? empRecords[0]?.empCode ?? "Employee";
@@ -71,8 +107,9 @@ export async function exportAttendanceExcel(
 
     // Column widths
     sheet.getColumn(1).width = 22;
-    for (let i = 2; i <= allDates.length + 1; i++) {
-      sheet.getColumn(i).width = 7;
+    const lastDataCol = allDates.length + 1; // 1-indexed; col 1 is label
+    for (let c = 2; c <= lastDataCol; c++) {
+      sheet.getColumn(c).width = 7;
     }
 
     // Build date → record lookup
@@ -85,35 +122,52 @@ export async function exportAttendanceExcel(
     const monthName = firstDate.toLocaleString("en-US", { month: "long" });
     const year = firstDate.getFullYear();
 
-    // ── Header rows ──────────────────────────────────────────────
-    const setHeader = (rowNum: number, label: string, value: string | number | null) => {
+    // ── Info header rows 1-4 ─────────────────────────────────────
+    const setHeader = (rowNum: number, label: string, value?: string | number) => {
       const row = sheet.getRow(rowNum);
-      row.getCell(1).value = label;
-      row.getCell(1).font = { bold: true };
-      if (value !== null) row.getCell(2).value = value;
+      const c1 = row.getCell(1);
+      c1.value = label;
+      c1.font = { bold: true, name: "Arial", size: 10 };
+      if (value !== undefined) {
+        const c2 = row.getCell(2);
+        c2.value = value;
+        c2.font = { name: "Arial", size: 10 };
+      }
     };
 
     setHeader(1, "Employee", empName);
-    setHeader(2, "Position", null);
+    setHeader(2, "Position");
     setHeader(3, "Year", year);
     setHeader(4, "Month", monthName);
 
-    // ── Row 6: Date numbers ───────────────────────────────────────
-    const dateRow = sheet.getRow(6);
-    dateRow.getCell(1).value = "Date";
-    dateRow.getCell(1).font = { bold: true };
+    // ── Step 1: Paint ALL date columns green in rows 6 & 7 ───────
+    // (mirrors: With rng … .Interior.Color = RGB(54,169,92))
+    for (let c = 2; c <= lastDataCol; c++) {
+      for (const r of [6, 7]) {
+        const cell = sheet.getCell(r, c);
+        cell.fill = solidFill(COLOR.green);
+        cell.alignment = { horizontal: "center", vertical: "bottom" };
+        cell.font = { name: "Arial", size: 10 };
+      }
+    }
+
+    // Row 6 label
+    const labelCell6 = sheet.getCell(6, 1);
+    labelCell6.value = "Date";
+    labelCell6.font = { bold: true, name: "Arial", size: 10 };
+
+    // Row 7 label
+    const labelCell7 = sheet.getCell(7, 1);
+    labelCell7.value = "Time";
+    labelCell7.font = { bold: true, name: "Arial", size: 10 };
+
+    // ── Step 2: Write date numbers into row 6 ────────────────────
     allDates.forEach((dateStr, i) => {
-      const cell = dateRow.getCell(i + 2);
+      const cell = sheet.getCell(6, i + 2);
       cell.value = parseDDMMYYYY(dateStr).getDate();
-      cell.alignment = { horizontal: "center" };
-      cell.font = { bold: true };
     });
 
-    // ── Row 7: Times with color coding ───────────────────────────
-    const timeRow = sheet.getRow(7);
-    timeRow.getCell(1).value = "Time";
-    timeRow.getCell(1).font = { bold: true };
-
+    // ── Step 3: Write time values + override colours in row 7 ────
     let workingDays = 0;
     let leaveDays = 0;
     let holidays = 0;
@@ -121,57 +175,75 @@ export async function exportAttendanceExcel(
     allDates.forEach((dateStr, i) => {
       const date = parseDDMMYYYY(dateStr);
       const record = byDate.get(dateStr);
-      const cell = timeRow.getCell(i + 2);
-      cell.alignment = { horizontal: "center", vertical: "middle" };
+      const col = i + 2;
+      const cell7 = sheet.getCell(7, col);
+      const cell6 = sheet.getCell(6, col);
 
       if (!record) return;
 
       const val = getCellValue(record, date);
-      cell.value = val;
+      cell7.value = val;
 
       if (val === "SAT" || val === "SUN") {
-        cell.fill = FILL.weekend;
-        cell.font = { bold: true };
+        // Override both rows to orange (VBA: ws.Cells(7,i) + ws.Cells(6,i))
+        cell7.fill = solidFill(COLOR.orange);
+        cell6.fill = solidFill(COLOR.orange);
+        cell7.font = { name: "Arial", size: 10, bold: true };
+        cell6.font = { name: "Arial", size: 10, bold: true };
       } else if (val === "Holiday") {
-        cell.fill = FILL.holiday;
-        cell.font = { bold: true };
+        cell7.fill = solidFill(COLOR.yellow);
+        cell6.fill = solidFill(COLOR.yellow);
         holidays++;
       } else if (val === "Leave") {
-        cell.fill = FILL.leave;
+        cell7.fill = solidFill(COLOR.pink);
+        cell6.fill = solidFill(COLOR.pink);
         leaveDays++;
       } else if (val !== "--" && val !== "") {
-        cell.fill = FILL.present;
-        cell.font = { color: { argb: "FFFFFFFF" }, bold: true };
+        // Green is already set; just bold the time value
+        cell7.font = { name: "Arial", size: 10, bold: true };
         workingDays++;
+      } else {
+        // "--" absent: keep green background, no extra style
       }
     });
 
+    // ── Step 4: Outside border on the rows 6-7 block ─────────────
+    applyOutsideBorder(sheet, 6, 7, 2, lastDataCol);
+
     // ── Summary rows ─────────────────────────────────────────────
-    const summaryRow = (rowNum: number, label: string, value: number | null, fill?: typeof FILL.leaveRow) => {
+    const writeSummary = (
+      rowNum: number,
+      label: string,
+      value: number,
+      fill?: string,
+    ) => {
       const row = sheet.getRow(rowNum);
       const c1 = row.getCell(1);
       const c2 = row.getCell(2);
       c1.value = label;
-      c1.font = { bold: true };
-      if (value !== null) c2.value = value;
+      c1.font = { bold: true, name: "Arial", size: 10 };
+      c2.value = value;
+      c2.font = { name: "Arial", size: 10 };
       if (fill) {
-        c1.fill = fill;
-        c2.fill = fill;
+        c1.fill = solidFill(fill);
+        c2.fill = solidFill(fill);
       }
     };
 
-    summaryRow(9, "Total working days", workingDays);
-    summaryRow(10, "Total leave days", leaveDays, FILL.leaveRow);
-    summaryRow(11, "Total Holidays", holidays);
+    writeSummary(9, "Total working days", workingDays);
+    writeSummary(10, "Total leave days", leaveDays, COLOR.pink);
+    writeSummary(11, "Total Holidays", holidays);
 
-    const billingRow = sheet.getRow(13);
-    billingRow.getCell(1).value = "Billing Days";
-    billingRow.getCell(1).font = { bold: true };
-    billingRow.getCell(1).fill = FILL.billing;
-    billingRow.getCell(2).fill = FILL.billing;
+    // Row 13: Billing Days
+    const r13c1 = sheet.getCell(13, 1);
+    const r13c2 = sheet.getCell(13, 2);
+    r13c1.value = "Billing Days";
+    r13c1.font = { bold: true, name: "Arial", size: 10 };
+    r13c1.fill = solidFill(COLOR.billing);
+    r13c2.fill = solidFill(COLOR.billing);
   }
 
-  // Generate blob and trigger download
+  // ── Trigger download ─────────────────────────────────────────
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
