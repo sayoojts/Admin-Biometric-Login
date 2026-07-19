@@ -20,8 +20,8 @@ function parseDDMMYYYY(dateStr: string): Date {
 
 const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
-// ── Colours ───────────────────────────────────────────────────────────────────
-const COLOR = {
+// ── Cell background colours ───────────────────────────────────────────────────
+const BG = {
   green:   "FF36A95C", // RGB(54, 169, 92)   — working day
   orange:  "FFFFA500", // RGB(255, 165, 0)   — SAT / SUN
   pink:    "FFE6B8AF", // RGB(230, 184, 175) — leave
@@ -29,28 +29,49 @@ const COLOR = {
   billing: "FF92D050", // billing days row
 };
 
+// ── Font text colours ─────────────────────────────────────────────────────────
+const TEXT = {
+  darkPink:  "FF843C28", // dark brick-red — readable on pink background
+  darkGreen: "FF375623", // dark forest green — readable on billing green background
+};
+
 function solidFill(argb: string): ExcelJS.Fill {
   return { type: "pattern", pattern: "solid", fgColor: { argb } };
 }
 
-// ── Fonts ─────────────────────────────────────────────────────────────────────
-// Labels: Employee, Position, Year, Month, Total working days, Total Holidays,
-//         Billing Days — bold + italic, Arial 10
+// ── Font definitions ──────────────────────────────────────────────────────────
+// Row 6 & 7 data cells: Arial 10, non-bold
+const FONT_DATA: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: false, italic: false };
+
+// Label column (col 1): bold + italic, Arial 10
 const FONT_LABEL: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: true, italic: true };
 
-// Total leave days — same but pink font colour
+// Value column (col 2) for info + summary rows: non-bold, Arial 10
+const FONT_VALUE: Partial<ExcelJS.Font> = { name: "Arial", size: 10, bold: false, italic: false };
+
+// Total leave days — label bold+italic, value non-bold; both dark pink text
 const FONT_LEAVE_LABEL: Partial<ExcelJS.Font> = {
   name: "Arial", size: 10, bold: true, italic: true,
-  color: { argb: COLOR.pink },
+  color: { argb: TEXT.darkPink },
+};
+const FONT_LEAVE_VALUE: Partial<ExcelJS.Font> = {
+  name: "Arial", size: 10, bold: false, italic: false,
+  color: { argb: TEXT.darkPink },
 };
 
-// Date numbers and time values — Calibri 11, non-bold, non-italic
-const FONT_DATA: Partial<ExcelJS.Font> = { name: "Calibri", size: 11, bold: false, italic: false };
+// Billing Days — label bold+italic, value non-bold; both dark green text
+const FONT_BILLING_LABEL: Partial<ExcelJS.Font> = {
+  name: "Arial", size: 10, bold: true, italic: true,
+  color: { argb: TEXT.darkGreen },
+};
+const FONT_BILLING_VALUE: Partial<ExcelJS.Font> = {
+  name: "Arial", size: 10, bold: false, italic: false,
+  color: { argb: TEXT.darkGreen },
+};
 
 // ── Borders ───────────────────────────────────────────────────────────────────
 const THIN: Partial<ExcelJS.Border> = { style: "thin" };
 
-/** Outside-only border around a rectangular block (mimics VBA xlEdge* approach). */
 function applyOutsideBorder(
   sheet: ExcelJS.Worksheet,
   startRow: number,
@@ -90,7 +111,7 @@ function getCellValue(record: BiometricRecord, date: Date): string {
   return "--";
 }
 
-// ── Main export function ──────────────────────────────────────────────────────
+// ── Main export ───────────────────────────────────────────────────────────────
 export async function exportAttendanceExcel(
   records: BiometricRecord[],
   fromDateStr: string,
@@ -99,7 +120,6 @@ export async function exportAttendanceExcel(
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Admin Portal";
 
-  // Group by employee
   const byEmployee = new Map<string, BiometricRecord[]>();
   for (const r of records) {
     const key = r.empCode ?? "UNKNOWN";
@@ -107,7 +127,6 @@ export async function exportAttendanceExcel(
     byEmployee.get(key)!.push(r);
   }
 
-  // Sorted unique dates
   const allDates = [
     ...new Set(records.map((r) => r.date).filter(Boolean) as string[]),
   ].sort((a, b) => parseDDMMYYYY(a).getTime() - parseDDMMYYYY(b).getTime());
@@ -117,12 +136,10 @@ export async function exportAttendanceExcel(
     const sheetName = empName.replace(/[*?:/\\[\]]/g, "").slice(0, 31);
     const sheet = workbook.addWorksheet(sheetName);
 
-    // Column widths
     sheet.getColumn(1).width = 22;
-    const lastDataCol = allDates.length + 1; // col 1 = label; data starts at col 2
+    const lastDataCol = allDates.length + 1;
     for (let c = 2; c <= lastDataCol; c++) sheet.getColumn(c).width = 7;
 
-    // Date → record lookup
     const byDate = new Map<string, BiometricRecord>();
     for (const r of empRecords) if (r.date) byDate.set(r.date, r);
 
@@ -130,8 +147,7 @@ export async function exportAttendanceExcel(
     const monthName = firstDate.toLocaleString("en-US", { month: "long" });
     const year = firstDate.getFullYear();
 
-    // ── Info rows 1-4 ─────────────────────────────────────────────
-    // Labels + values: bold + italic, Arial 10
+    // ── Info rows 1-4: label bold+italic, value non-bold ──────────
     const infoRows: [number, string, string | number | undefined][] = [
       [1, "Employee", empName],
       [2, "Position",  undefined],
@@ -145,37 +161,34 @@ export async function exportAttendanceExcel(
       if (value !== undefined) {
         const c2 = sheet.getCell(rowNum, 2);
         c2.value = value;
-        c2.font  = FONT_LABEL;
+        c2.font  = FONT_VALUE;  // non-bold
       }
     }
 
-    // ── Step 1: Paint ALL date columns green in rows 6 & 7 ────────
+    // ── Rows 6 & 7: green fill, Arial 10 non-bold ─────────────────
     for (let c = 2; c <= lastDataCol; c++) {
       for (const r of [6, 7]) {
         const cell = sheet.getCell(r, c);
-        cell.fill      = solidFill(COLOR.green);
+        cell.fill      = solidFill(BG.green);
         cell.alignment = { horizontal: "center", vertical: "bottom" };
-        cell.font      = { ...FONT_DATA }; // Calibri 11, non-bold
+        cell.font      = { ...FONT_DATA };
       }
     }
 
-    // Row-label cells (col 1): "Date" and "Time" — Calibri 11, non-bold
-    const labelDate = sheet.getCell(6, 1);
-    labelDate.value = "Date";
-    labelDate.font  = { ...FONT_DATA };
+    // "Date" / "Time" labels in col 1 — Arial 10 non-bold
+    sheet.getCell(6, 1).value = "Date";
+    sheet.getCell(6, 1).font  = { ...FONT_DATA };
+    sheet.getCell(7, 1).value = "Time";
+    sheet.getCell(7, 1).font  = { ...FONT_DATA };
 
-    const labelTime = sheet.getCell(7, 1);
-    labelTime.value = "Time";
-    labelTime.font  = { ...FONT_DATA };
-
-    // ── Step 2: Write date numbers into row 6 (Calibri 11, non-bold) ──
+    // Date numbers row 6
     allDates.forEach((dateStr, i) => {
       const cell = sheet.getCell(6, i + 2);
       cell.value = parseDDMMYYYY(dateStr).getDate();
-      cell.font  = { ...FONT_DATA }; // ensure non-bold
+      cell.font  = { ...FONT_DATA };
     });
 
-    // ── Step 3: Write time values + override colours in row 7 ─────
+    // Time values row 7 + colour overrides
     let workingDays = 0;
     let leaveDays   = 0;
     let holidays    = 0;
@@ -191,61 +204,65 @@ export async function exportAttendanceExcel(
 
       const val = getCellValue(record, date);
       cell7.value = val;
+      cell7.font  = { ...FONT_DATA };  // always Arial 10 non-bold
 
       if (val === "SAT" || val === "SUN") {
-        cell7.fill = solidFill(COLOR.orange);
-        cell6.fill = solidFill(COLOR.orange);
-        // Font stays Calibri 11 non-bold (already set)
+        cell7.fill = solidFill(BG.orange);
+        cell6.fill = solidFill(BG.orange);
       } else if (val === "Holiday") {
-        cell7.fill = solidFill(COLOR.yellow);
-        cell6.fill = solidFill(COLOR.yellow);
+        cell7.fill = solidFill(BG.yellow);
+        cell6.fill = solidFill(BG.yellow);
         holidays++;
       } else if (val === "Leave") {
-        cell7.fill = solidFill(COLOR.pink);
-        cell6.fill = solidFill(COLOR.pink);
+        cell7.fill = solidFill(BG.pink);
+        cell6.fill = solidFill(BG.pink);
         leaveDays++;
       } else if (val !== "--" && val !== "") {
-        // Working day: keep green fill, Calibri 11 non-bold
         workingDays++;
       }
-      // "--" absent: keep green, no extra changes
     });
 
-    // ── Step 4: Outside border on rows 6-7 block ──────────────────
+    // Outside border on rows 6-7 block
     applyOutsideBorder(sheet, 6, 7, 2, lastDataCol);
 
     // ── Summary rows ──────────────────────────────────────────────
-    // Rows 9, 11: bold + italic, Arial 10
-    // Row 10: bold + italic, Arial 10, pink font colour
-    const summaryDefs: [number, string, number, Partial<ExcelJS.Font>][] = [
-      [9,  "Total working days", workingDays, FONT_LABEL],
-      [10, "Total leave days",   leaveDays,   FONT_LEAVE_LABEL],
-      [11, "Total Holidays",     holidays,    FONT_LABEL],
-    ];
-    for (const [rowNum, label, value, font] of summaryDefs) {
-      const c1 = sheet.getCell(rowNum, 1);
-      const c2 = sheet.getCell(rowNum, 2);
-      c1.value = label;
-      c1.font  = font;
-      c2.value = value;
-      c2.font  = font;
-      if (rowNum === 10) {
-        c1.fill = solidFill(COLOR.pink);
-        c2.fill = solidFill(COLOR.pink);
-      }
-    }
+    // Row 9: Total working days — label bold+italic, value non-bold
+    const r9l = sheet.getCell(9, 1);
+    const r9v = sheet.getCell(9, 2);
+    r9l.value = "Total working days";
+    r9l.font  = FONT_LABEL;
+    r9v.value = workingDays;
+    r9v.font  = FONT_VALUE;
 
-    // Row 13: Billing Days — bold + italic, Arial 10, keep green fill
-    const b1 = sheet.getCell(13, 1);
-    const b2 = sheet.getCell(13, 2);
-    b1.value = "Billing Days";
-    b1.font  = FONT_LABEL;
-    b1.fill  = solidFill(COLOR.billing);
-    b2.fill  = solidFill(COLOR.billing);
-    b2.font  = FONT_LABEL;
+    // Row 10: Total leave days — dark pink text on pink fill, both cells
+    const r10l = sheet.getCell(10, 1);
+    const r10v = sheet.getCell(10, 2);
+    r10l.value = "Total leave days";
+    r10l.font  = FONT_LEAVE_LABEL;
+    r10l.fill  = solidFill(BG.pink);
+    r10v.value = leaveDays;
+    r10v.font  = FONT_LEAVE_VALUE;
+    r10v.fill  = solidFill(BG.pink);
+
+    // Row 11: Total Holidays — label bold+italic, value non-bold
+    const r11l = sheet.getCell(11, 1);
+    const r11v = sheet.getCell(11, 2);
+    r11l.value = "Total Holidays";
+    r11l.font  = FONT_LABEL;
+    r11v.value = holidays;
+    r11v.font  = FONT_VALUE;
+
+    // Row 13: Billing Days — dark green text on billing green fill, both cells
+    const r13l = sheet.getCell(13, 1);
+    const r13v = sheet.getCell(13, 2);
+    r13l.value = "Billing Days";
+    r13l.font  = FONT_BILLING_LABEL;
+    r13l.fill  = solidFill(BG.billing);
+    r13v.font  = FONT_BILLING_VALUE;
+    r13v.fill  = solidFill(BG.billing);
   }
 
-  // ── Trigger download ──────────────────────────────────────────────
+  // Trigger download
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
