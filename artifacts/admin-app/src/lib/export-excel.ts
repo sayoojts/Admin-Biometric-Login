@@ -93,10 +93,14 @@ function applyOutsideBorder(
 }
 
 // ── Hours computation ─────────────────────────────────────────────────────────
+type HoursResult =
+  | { kind: "missing"; label: "No CI" | "No CO" }
+  | { kind: "ok"; display: string; minutes: number };
+
 function computeHours(
   inTime: string | null,
   outTime: string | null,
-): { display: string; minutes: number | null } {
+): HoursResult {
   const clean = (t: string | null) =>
     t && t.trim() !== "" && t.trim() !== "--" && t.trim() !== "--:--"
       ? t.trim()
@@ -105,20 +109,21 @@ function computeHours(
   const inT  = clean(inTime);
   const outT = clean(outTime);
 
-  if (!inT || !outT) return { display: "00:00", minutes: null };
+  if (!inT) return { kind: "missing", label: "No CI" };
+  if (!outT) return { kind: "missing", label: "No CO" };
 
   const [ih, im] = inT.split(":").map(Number);
   const [oh, om] = outT.split(":").map(Number);
 
   if (isNaN(ih) || isNaN(im) || isNaN(oh) || isNaN(om))
-    return { display: "00:00", minutes: null };
+    return { kind: "missing", label: "No CI" };
 
   const diff = oh * 60 + om - (ih * 60 + im);
-  if (diff <= 0) return { display: "00:00", minutes: null };
+  if (diff <= 0) return { kind: "missing", label: "No CO" };
 
   const h = Math.floor(diff / 60);
   const m = diff % 60;
-  return { display: `${h}:${String(m).padStart(2, "0")}`, minutes: diff };
+  return { kind: "ok", display: `${h}:${String(m).padStart(2, "0")}`, minutes: diff };
 }
 
 // ── Day type classification ───────────────────────────────────────────────────
@@ -270,30 +275,32 @@ export async function exportAttendanceExcel(
 
       } else {
         // Working day — compute hours
-        const { display, minutes } = computeHours(record.inTime, record.outTime);
+        const result = computeHours(record.inTime, record.outTime);
 
-        const isMissing = minutes === null;
-        const isHalfDay = !isMissing && minutes <= 4 * 60;
-
-        if (isMissing || isHalfDay) {
-          // Pink bg + dark pink text for hours cell AND date number
-          cell7.value = display;
+        if (result.kind === "missing") {
+          // "No CI" or "No CO" — pink bg + dark pink text, no row-8 label, no leave count
+          cell7.value = result.label;
+          cell7.fill  = solidFill(BG.pink);
+          cell7.font  = { ...FONT_PINK_DATA };
+          cell6.fill  = solidFill(BG.pink);
+          cell6.font  = { ...FONT_DATA, color: { argb: TEXT.darkPink } };
+        } else if (result.minutes <= 4 * 60) {
+          // Half-day — pink bg + dark pink text + "half day" in row 8
+          cell7.value = result.display;
           cell7.fill  = solidFill(BG.pink);
           cell7.font  = { ...FONT_PINK_DATA };
           cell6.fill  = solidFill(BG.pink);
           cell6.font  = { ...FONT_DATA, color: { argb: TEXT.darkPink } };
 
-          // Row 8: "Leave" for missing times, "half day" for ≤4h
-          const row8Label = isMissing ? "Leave" : "half day";
-          cell8.value     = row8Label;
+          cell8.value     = "half day";
           cell8.fill      = solidFill(BG.pink);
           cell8.font      = { ...FONT_PINK_DATA };
           cell8.alignment = { horizontal: "center", vertical: "bottom" };
 
-          leaveDays += isMissing ? 1 : 0.5;
+          leaveDays += 0.5;
         } else {
           // Normal working day — green (already pre-filled)
-          cell7.value = display;
+          cell7.value = result.display;
           cell7.font  = { ...FONT_DATA };
           workingDays++;
         }
